@@ -1,0 +1,53 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Court {
+  id           String        @id @default(cuid())
+  name         String
+  surface      String // clay | hard | grass | indoor
+  pricePerHour Float
+  description  String?
+  features     String        @default("[]") // JSON array of strings
+  active       Boolean       @default(true)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  reservations Reservation[]
+
+  @@index([active])
+}
+
+model Reservation {
+  id            String   @id @default(cuid())
+  courtId       String
+  court         Court    @relation(fields: [courtId], references: [id], onDelete: Cascade)
+  customerName  String
+  customerEmail String
+  customerPhone String?
+  date          String // YYYY-MM-DD
+  startTime     String // HH:MM
+  endTime       String // HH:MM
+  status        String   @default("confirmed") // confirmed | cancelled
+  totalPrice    Float
+  notes         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([courtId, date, status])
+  @@index([customerEmail])
+  @@index([date])
+}
+
+model Settings {
+  id          String @id @default("main")
+  clubName    String @default("Quadra Club")
+  openTime    String @default("06:00")
+  closeTime   String @default("23:00")
+  slotMinutes Int    @default(60)
+  adminPin    String @default("1234")
+}
