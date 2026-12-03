@@ -12,102 +12,99 @@ import {
   Clock,
   Info,
   Loader2,
-  User,
+  Lock,
+  MapPin,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription } from "@/components/ui/drawer";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { AuthForm } from "@/components/tennis/auth-form";
 import { DateStrip } from "@/components/tennis/shared";
 import { CourtVisual, SurfaceBadge, TennisBall } from "@/components/tennis/visuals";
-import { createReservation, fetchCourts, fetchReservations, qk } from "@/lib/api";
-import {
-  formatDateKey,
-  formatBRL,
-  generateSlots,
-  isSlotPast,
-  minutesToTime,
-  timeToMinutes,
-} from "@/lib/slots";
+import { createReservation, fetchCourts, fetchReservationsWithBlocks, qk } from "@/lib/api";
+import { formatBRL, formatDateKey, isSlotPast, minutesToTime, timeToMinutes, courtSlotMinutes, allowedSlotsForDate } from "@/lib/slots";
 import { useAppStore } from "@/lib/store";
-import type { Reservation } from "@/lib/types";
+import type { Booking } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-type SlotState = "available" | "booked" | "past";
+type SlotState = "available" | "booked" | "blocked" | "past";
 
 export function BookingView({ courtId }: { courtId: string }) {
   const queryClient = useQueryClient();
   const selectCourt = useAppStore((s) => s.selectCourt);
   const bookingDate = useAppStore((s) => s.bookingDate);
   const setBookingDate = useAppStore((s) => s.setBookingDate);
-  const profile = useAppStore((s) => s.profile);
-  const setProfile = useAppStore((s) => s.setProfile);
+  const user = useAppStore((s) => s.user);
   const setUserView = useAppStore((s) => s.setUserView);
 
   const [selectedSlots, setSelectedSlots] = useState<string[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [form, setForm] = useState({
-    name: profile?.name ?? "",
-    email: profile?.email ?? "",
-    phone: profile?.phone ?? "",
-    notes: "",
-  });
-  const [confirmed, setConfirmed] = useState<Reservation | null>(null);
+  const [notes, setNotes] = useState("");
+  const [confirmed, setConfirmed] = useState<Booking | null>(null);
 
   const effectiveDate = bookingDate || formatDateKey(new Date());
 
   const { data: courts } = useQuery({ queryKey: qk.courts, queryFn: fetchCourts });
   const court = courts?.find((c) => c.id === courtId);
 
-  const { data: settings } = useQuery({
-    queryKey: qk.settings,
-    queryFn: async () => (await fetch("/api/settings")).json() as Promise<{ clubName: string; openTime: string; closeTime: string; slotMinutes: number }>,
-  });
-
-  const { data: reservations, isLoading: loadingSlots } = useQuery({
+  const { data: agenda, isLoading: loadingSlots } = useQuery({
     queryKey: qk.reservations({ courtId, date: effectiveDate }),
-    queryFn: () => fetchReservations({ courtId, date: effectiveDate }),
+    queryFn: () => fetchReservationsWithBlocks({ courtId, date: effectiveDate }),
+    enabled: !!courtId,
   });
+  const reservations = agenda?.reservations ?? [];
 
-  const slotMinutes = settings?.slotMinutes ?? 60;
+  const slotMinutes = court ? courtSlotMinutes(court) : 90;
   const slots = useMemo(
-    () => generateSlots(settings?.openTime ?? "06:00", settings?.closeTime ?? "23:00", slotMinutes),
-    [settings, slotMinutes]
+    () => (court ? allowedSlotsForDate(court, effectiveDate) : []),
+    [court, effectiveDate]
   );
 
-  function isSlotBookedOrInside(s: string): boolean {
+  // Bloqueios de agenda (dia inteiro ou por slot)
+  const wholeDayBlocked = (agenda?.blockedSlots ?? []).some((b) => b.startTime === null);
+  const blockByStart = useMemo(() => {
+    const map = new Map<string, string | null>();
+    for (const b of agenda?.blockedSlots ?? []) {
+      if (b.startTime !== null) map.set(b.startTime, b.reason);
+    }
+    return map;
+  }, [agenda]);
+
+  function slotState(s: string): SlotState {
+    if (isSlotPast(effectiveDate, s)) return "past";
+    if (wholeDayBlocked || blockByStart.has(s)) return "blocked";
     const sStart = timeToMinutes(s);
     const sEnd = sStart + slotMinutes;
-    return (reservations ?? []).some(
-      (r) => timeToMinutes(r.startTime) < sEnd && timeToMinutes(r.endTime) > sStart
-    );
+    if (
+      reservations.some((r) => timeToMinutes(r.startTime) < sEnd && timeToMinutes(r.endTime) > sStart)
+    ) {
+      return "booked";
+    }
+    return "available";
   }
 
   function toggleSlot(s: string) {
     setSelectedSlots((prev) => {
       if (prev.includes(s)) return prev.filter((x) => x !== s);
       const next = [...prev, s];
-      // enforce consecutive selection: keep only slots connected to the new one
+      // mantém apenas slots conectados ao novo (seleção precisa ser contínua)
       const connected = new Set<string>([s]);
       let changed = true;
       while (changed) {
         changed = false;
         for (const p of next) {
           for (const c of [...connected]) {
-            const d = Math.abs(timeToMinutes(p) - timeToMinutes(c));
-            if (d === slotMinutes && !connected.has(p)) {
+            if (Math.abs(timeToMinutes(p) - timeToMinutes(c)) === slotMinutes && !connected.has(p)) {
               connected.add(p);
               changed = true;
             }
           }
         }
       }
-      // if adding an isolated slot, start fresh selection from it
       if (connected.size === 1) return [s];
-      const sorted = [...connected].sort((a, b) => timeToMinutes(a) - timeToMinutes(b));
-      return sorted;
+      return [...connected].sort((a, b) => timeToMinutes(a) - timeToMinutes(b));
     });
   }
 
@@ -131,16 +128,10 @@ export function BookingView({ courtId }: { courtId: string }) {
         courtId,
         date: effectiveDate,
         slots: sortedSelection,
-        customerName: form.name.trim(),
-        customerEmail: form.email.trim(),
-        customerPhone: form.phone.trim() || undefined,
-        notes: form.notes.trim() || undefined,
+        notes: notes.trim() || undefined,
       }),
     onSuccess: (reservation) => {
       setConfirmed(reservation);
-      if (!profile && form.name.trim() && form.email.trim()) {
-        setProfile({ name: form.name.trim(), email: form.email.trim(), phone: form.phone.trim() });
-      }
       queryClient.invalidateQueries({ queryKey: ["reservations"] });
       toast.success("Reserva confirmada!", {
         description: `${court?.name} · ${effectiveDate.split("-").reverse().join("/")} · ${range?.startTime}–${range?.endTime}`,
@@ -160,11 +151,7 @@ export function BookingView({ courtId }: { courtId: string }) {
     );
   }
 
-  const canSubmit =
-    form.name.trim().length >= 2 &&
-    /\S+@\S+\.\S+/.test(form.email) &&
-    sortedSelection.length > 0 &&
-    !bookMutation.isPending;
+  const canSubmit = !!user && sortedSelection.length > 0 && !bookMutation.isPending;
 
   return (
     <div className="flex flex-col gap-6 pb-40 md:pb-24">
@@ -194,22 +181,24 @@ export function BookingView({ courtId }: { courtId: string }) {
         </div>
       </section>
 
-      {/* Court features */}
-      {court.features.length > 0 && (
+      {/* Info da quadra */}
+      {(court.address || court.bookingMode === "INDIVIDUAL") && (
         <section className="flex flex-wrap gap-2">
-          {court.features.map((f) => (
-            <span
-              key={f}
-              className="glass-chip pill inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-foreground/80"
-            >
-              <BadgeCheck className="size-3.5 text-primary" />
-              {f}
+          {court.address && (
+            <span className="glass-chip pill inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-foreground/80">
+              <MapPin className="size-3.5 text-primary" />
+              {court.address}
             </span>
-          ))}
+          )}
+          <span className="glass-chip pill inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-foreground/80">
+            <BadgeCheck className="size-3.5 text-primary" />
+            {court.bookingMode === "INDIVIDUAL" ? "Reserva individual" : "Modo partida"}
+            {` · blocos de ${slotMinutes} min`}
+          </span>
         </section>
       )}
 
-      {/* Date */}
+      {/* Data */}
       <section aria-label="Data da reserva">
         <h2 className="text-[13px] font-bold uppercase tracking-wider text-muted-foreground mb-2.5 px-0.5 flex items-center gap-1.5">
           <CalendarDays className="size-3.5" /> Data
@@ -226,26 +215,36 @@ export function BookingView({ courtId }: { courtId: string }) {
           </span>
         </h2>
 
-        {loadingSlots ? (
+        {wholeDayBlocked ? (
+          <div className="glass rounded-[22px] p-8 text-center text-sm text-muted-foreground flex flex-col items-center gap-2">
+            <Lock className="size-5" />
+            Agenda bloqueada neste dia
+            {blockReason(effectiveDate, agenda?.blockedSlots ?? []) && (
+              <span className="text-xs">{blockReason(effectiveDate, agenda?.blockedSlots ?? [])}</span>
+            )}
+          </div>
+        ) : loadingSlots ? (
           <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
-            {Array.from({ length: 12 }).map((_, i) => (
+            {Array.from({ length: 8 }).map((_, i) => (
               <div key={i} className="h-[4.25rem] rounded-[1.15rem] bg-muted/50 animate-pulse" />
             ))}
+          </div>
+        ) : slots.length === 0 ? (
+          <div className="glass rounded-[22px] p-8 text-center text-sm text-muted-foreground">
+            Sem horários publicados para este dia da semana.
           </div>
         ) : (
           <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
             {slots.map((s) => {
-              const state: SlotState = isSlotPast(effectiveDate, s)
-                ? "past"
-                : isSlotBookedOrInside(s)
-                  ? "booked"
-                  : "available";
+              const state = slotState(s);
               const selected = selectedSlots.includes(s);
+              const reason = blockByStart.get(s);
               return (
                 <button
                   key={s}
                   disabled={state !== "available"}
-                  aria-label={`${s} ${state === "booked" ? "— ocupado" : state === "past" ? "— passado" : "— disponível"}`}
+                  aria-label={`${s} ${state === "booked" ? "— ocupado" : state === "blocked" ? `— bloqueado${reason ? `: ${reason}` : ""}` : state === "past" ? "— passado" : "— disponível"}`}
+                  title={state === "blocked" && reason ? reason : undefined}
                   onClick={() => toggleSlot(s)}
                   className={cn(
                     "h-[4.25rem] rounded-[1.15rem] flex flex-col items-center justify-center gap-0.5 border transition-all duration-200 text-sm",
@@ -253,6 +252,8 @@ export function BookingView({ courtId }: { courtId: string }) {
                       "bg-muted/40 dark:bg-muted/20 border-transparent text-muted-foreground/40 cursor-not-allowed",
                     state === "booked" &&
                       "bg-destructive/8 dark:bg-destructive/10 border-destructive/15 text-destructive/70 cursor-not-allowed",
+                    state === "blocked" &&
+                      "bg-muted/60 dark:bg-muted/30 border-dashed border-muted-foreground/30 text-muted-foreground/70 cursor-not-allowed",
                     state === "available" &&
                       !selected &&
                       "glass-chip text-foreground font-semibold active:scale-95 hover:border-primary/40",
@@ -262,7 +263,15 @@ export function BookingView({ courtId }: { courtId: string }) {
                 >
                   <span className={cn("font-bold tabular-nums", selected && "text-base")}>{s}</span>
                   <span className="text-[10px] font-medium">
-                    {state === "past" ? "encerrado" : state === "booked" ? "ocupado" : selected ? "selecionado" : "livre"}
+                    {state === "past"
+                      ? "encerrado"
+                      : state === "booked"
+                        ? "ocupado"
+                        : state === "blocked"
+                          ? "bloqueado"
+                          : selected
+                            ? "selecionado"
+                            : "livre"}
                   </span>
                 </button>
               );
@@ -274,7 +283,7 @@ export function BookingView({ courtId }: { courtId: string }) {
           <Info className="size-3.5 mt-0.5 shrink-0" />
           <p>
             Cada bloco dura {slotMinutes} minutos. Selecione blocos consecutivos para sessões mais longas —
-            ex.: 09:00 + 10:00 para 2 horas.
+            ex.: 08:30 + 10:00 para 3 horas.
           </p>
         </div>
       </section>
@@ -354,7 +363,7 @@ export function BookingView({ courtId }: { courtId: string }) {
                   </p>
                 </div>
                 <div className="glass-chip pill px-4 py-2 text-xs font-medium text-muted-foreground">
-                  Enviado para {confirmed.customerEmail}
+                  Reservado para {confirmed.customerName}
                 </div>
                 <div className="flex flex-col sm:flex-row gap-2.5 w-full max-w-sm mt-2">
                   <Button
@@ -381,6 +390,35 @@ export function BookingView({ courtId }: { courtId: string }) {
                     Nova reserva
                   </Button>
                 </div>
+              </motion.div>
+            ) : !user ? (
+              <motion.div key="login" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex flex-col gap-4">
+                <DrawerHeader className="px-0 pt-1 text-left">
+                  <DrawerTitle className="onui-title text-xl">Entre para reservar</DrawerTitle>
+                  <DrawerDescription>
+                    As reservas são vinculadas à sua conta do clube.
+                  </DrawerDescription>
+                </DrawerHeader>
+                <div className="glass rounded-[20px] p-4 flex items-center gap-3.5">
+                  <div className="w-24 h-16 rounded-[14px] overflow-hidden shrink-0">
+                    <CourtVisual surface={court.surface} className="h-full w-full" showNet={false} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-bold text-foreground leading-tight">{court.name}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      {effectiveDate.split("-").reverse().join("/")} ·{" "}
+                      <span className="font-semibold text-foreground tabular-nums">
+                        {range?.startTime} – {range?.endTime}
+                      </span>
+                    </p>
+                    <p className="text-xs font-bold text-primary mt-1">{formatBRL(totalPrice)}</p>
+                  </div>
+                </div>
+                <AuthForm
+                  onSuccess={() => {
+                    // Usuário autenticado: o drawer troca para o formulário de confirmação
+                  }}
+                />
               </motion.div>
             ) : (
               <motion.div key="form" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex flex-col gap-4">
@@ -410,53 +448,28 @@ export function BookingView({ courtId }: { courtId: string }) {
                   </div>
                 </div>
 
-                {/* Form */}
-                <div className="grid gap-3.5">
-                  <div className="grid gap-1.5">
-                    <Label htmlFor="bk-name" className="text-[13px] font-semibold">Nome completo *</Label>
-                    <Input
-                      id="bk-name"
-                      autoComplete="name"
-                      placeholder="Como devemos te chamar?"
-                      className="h-12 rounded-[16px] bg-white/50 dark:bg-white/5 border-border"
-                      value={form.name}
-                      onChange={(e) => setForm({ ...form, name: e.target.value })}
-                    />
+                {/* Reservista */}
+                <div className="glass-chip rounded-[16px] px-4 py-3 flex items-center gap-3">
+                  <div className="grid size-9 place-items-center rounded-full bg-primary/10 text-primary onui-title text-xs">
+                    {user.name.trim().charAt(0).toUpperCase()}
                   </div>
-                  <div className="grid gap-1.5">
-                    <Label htmlFor="bk-email" className="text-[13px] font-semibold">E-mail *</Label>
-                    <Input
-                      id="bk-email"
-                      type="email"
-                      autoComplete="email"
-                      placeholder="voce@exemplo.com"
-                      className="h-12 rounded-[16px] bg-white/50 dark:bg-white/5 border-border"
-                      value={form.email}
-                      onChange={(e) => setForm({ ...form, email: e.target.value })}
-                    />
+                  <div className="min-w-0">
+                    <p className="text-[13px] font-bold text-foreground leading-tight truncate">{user.name}</p>
+                    <p className="text-[11px] text-muted-foreground truncate">
+                      {user.email ?? user.username}
+                    </p>
                   </div>
-                  <div className="grid gap-1.5">
-                    <Label htmlFor="bk-phone" className="text-[13px] font-semibold">WhatsApp (opcional)</Label>
-                    <Input
-                      id="bk-phone"
-                      type="tel"
-                      autoComplete="tel"
-                      placeholder="(11) 90000-0000"
-                      className="h-12 rounded-[16px] bg-white/50 dark:bg-white/5 border-border"
-                      value={form.phone}
-                      onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                    />
-                  </div>
-                  <div className="grid gap-1.5">
-                    <Label htmlFor="bk-notes" className="text-[13px] font-semibold">Observações (opcional)</Label>
-                    <Textarea
-                      id="bk-notes"
-                      placeholder="Ex.: preciso de raquete emprestada"
-                      className="min-h-[64px] rounded-[16px] bg-white/50 dark:bg-white/5 border-border resize-none"
-                      value={form.notes}
-                      onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                    />
-                  </div>
+                </div>
+
+                <div className="grid gap-1.5">
+                  <Label htmlFor="bk-notes" className="text-[13px] font-semibold">Observações (opcional)</Label>
+                  <Textarea
+                    id="bk-notes"
+                    placeholder="Ex.: preciso de raquete emprestada"
+                    className="min-h-[64px] rounded-[16px] bg-white/50 dark:bg-white/5 border-border resize-none"
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                  />
                 </div>
 
                 <Button
@@ -482,4 +495,9 @@ export function BookingView({ courtId }: { courtId: string }) {
       </Drawer>
     </div>
   );
+}
+
+function blockReason(_date: string, blocks: { startTime: string | null; reason: string | null }[]): string | null {
+  const wholeDay = blocks.find((b) => b.startTime === null);
+  return wholeDay?.reason ?? null;
 }

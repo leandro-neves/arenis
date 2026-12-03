@@ -83,10 +83,10 @@ function ChartTooltip({ active, payload, label }: { active?: boolean; payload?: 
   );
 }
 
-export function AdminDashboard({ pin }: { pin: string }) {
+export function AdminDashboard() {
   const { data: stats, isLoading, error } = useQuery<StatsResponse>({
     queryKey: qk.stats,
-    queryFn: () => fetchStats(pin),
+    queryFn: () => fetchStats(),
   });
 
   if (error) {

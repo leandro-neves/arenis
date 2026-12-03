@@ -17,7 +17,9 @@ import { AdminReservations } from "@/components/tennis/admin-reservations";
 import { AdminCourts } from "@/components/tennis/admin-courts";
 import { AdminSettings } from "@/components/tennis/admin-settings";
 import { Brand } from "@/components/tennis/visuals";
+import { logout } from "@/lib/api";
 import { useAppStore, type AdminView } from "@/lib/store";
+import { isAdminLike } from "@/lib/roles";
 import { cn } from "@/lib/utils";
 
 const NAV: { id: AdminView; label: string; icon: React.ElementType }[] = [
@@ -43,13 +45,19 @@ function ThemeToggle() {
 }
 
 export function AdminApp() {
-  const adminPin = useAppStore((s) => s.adminPin);
-  const setAdminPin = useAppStore((s) => s.setAdminPin);
+  const user = useAppStore((s) => s.user);
+  const setUser = useAppStore((s) => s.setUser);
   const adminView = useAppStore((s) => s.adminView);
   const setAdminView = useAppStore((s) => s.setAdminView);
   const setMode = useAppStore((s) => s.setMode);
 
-  if (!adminPin) return <AdminLogin />;
+  if (!isAdminLike(user)) return <AdminLogin />;
+
+  function sair() {
+    logout().catch(() => {});
+    setUser(null);
+    setMode("user");
+  }
 
   const content = (
     <AnimatePresence mode="wait">
@@ -60,10 +68,10 @@ export function AdminApp() {
         exit={{ opacity: 0, y: -8 }}
         transition={{ duration: 0.22, ease: "easeOut" }}
       >
-        {adminView === "dashboard" && <AdminDashboard pin={adminPin} />}
-        {adminView === "reservations" && <AdminReservations pin={adminPin} />}
-        {adminView === "courts" && <AdminCourts pin={adminPin} />}
-        {adminView === "settings" && <AdminSettings pin={adminPin} />}
+        {adminView === "dashboard" && <AdminDashboard />}
+        {adminView === "reservations" && <AdminReservations />}
+        {adminView === "courts" && <AdminCourts />}
+        {adminView === "settings" && <AdminSettings />}
       </motion.div>
     </AnimatePresence>
   );
@@ -109,10 +117,7 @@ export function AdminApp() {
               </div>
             </div>
             <button
-              onClick={() => {
-                setAdminPin(null);
-                setMode("user");
-              }}
+              onClick={sair}
               className="flex items-center gap-3 rounded-[18px] px-4 py-3 text-sm font-semibold text-muted-foreground hover:text-destructive hover:bg-destructive/8 transition-colors"
             >
               <LogOut className="size-4.5" />
@@ -138,10 +143,7 @@ export function AdminApp() {
               <ThemeToggle />
               <button
                 type="button"
-                onClick={() => {
-                  setAdminPin(null);
-                  setMode("user");
-                }}
+                onClick={sair}
                 aria-label="Sair do painel"
                 className="glass-chip grid size-10 place-items-center rounded-full text-muted-foreground hover:text-destructive hover:border-destructive/40 transition-colors"
               >

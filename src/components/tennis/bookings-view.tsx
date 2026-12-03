@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
-import { CalendarX2, ChevronRight, Clock3, Mail, Wallet, XCircle } from "lucide-react";
+import { CalendarX2, ChevronRight, Clock3, UserRound, Wallet, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -24,36 +24,44 @@ import { useAppStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 function StatusPill({ status }: { status: string }) {
-  const cancelled = status === "cancelled";
+  const cancelled = status === "CANCELLED";
+  const completed = status === "COMPLETED";
+  const label = cancelled ? "Cancelada" : completed ? "Concluída" : "Confirmada";
   return (
     <span
       className={cn(
         "pill inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold",
         cancelled
           ? "bg-destructive/12 text-destructive border border-destructive/20"
-          : "bg-primary/12 text-primary border border-primary/20"
+          : completed
+            ? "bg-muted text-muted-foreground border border-border"
+            : "bg-primary/12 text-primary border border-primary/20"
       )}
     >
-      <span className={cn("size-1.5 rounded-full", cancelled ? "bg-destructive" : "bg-primary")} />
-      {cancelled ? "Cancelada" : "Confirmada"}
+      <span
+        className={cn(
+          "size-1.5 rounded-full",
+          cancelled ? "bg-destructive" : completed ? "bg-muted-foreground" : "bg-primary"
+        )}
+      />
+      {label}
     </span>
   );
 }
 
 export function BookingsView() {
   const queryClient = useQueryClient();
-  const profile = useAppStore((s) => s.profile);
+  const user = useAppStore((s) => s.user);
   const setUserView = useAppStore((s) => s.setUserView);
-  const setMode = useAppStore((s) => s.setMode);
 
   const { data: reservations, isLoading } = useQuery({
-    queryKey: qk.reservations({ email: profile?.email }),
-    queryFn: () => fetchReservations({ email: profile?.email, status: "all" }),
-    enabled: !!profile?.email,
+    queryKey: qk.reservations({ mine: true }),
+    queryFn: () => fetchReservations({ mine: true, status: "all" }),
+    enabled: !!user,
   });
 
   const cancelMutation = useMutation({
-    mutationFn: (id: string) => updateReservationStatus(id, "cancelled"),
+    mutationFn: (id: string) => updateReservationStatus(id, "CANCELLED"),
     onSuccess: () => {
       toast.success("Reserva cancelada", { description: "O horário voltou a ficar disponível." });
       queryClient.invalidateQueries({ queryKey: ["reservations"] });
@@ -61,17 +69,17 @@ export function BookingsView() {
     onError: (err: Error) => toast.error("Erro ao cancelar", { description: err.message }),
   });
 
-  if (!profile?.email) {
+  if (!user) {
     return (
       <div className="flex flex-col gap-5">
         <h1 className="onui-title text-2xl text-foreground">Minhas reservas</h1>
         <EmptyState
-          icon={<Mail className="size-7" />}
-          title="Informe seu e-mail"
-          description="Preencha seu perfil com nome e e-mail para ver e gerenciar suas reservas."
+          icon={<UserRound className="size-7" />}
+          title="Entre com sua conta"
+          description="Suas reservas ficam vinculadas ao seu cadastro no clube."
           action={
             <Button className="pill mt-1 font-semibold" onClick={() => setUserView("profile")}>
-              Ir para o perfil <ChevronRight className="size-4" />
+              Ir para o login <ChevronRight className="size-4" />
             </Button>
           }
         />
@@ -79,8 +87,12 @@ export function BookingsView() {
     );
   }
 
-  const upcoming = (reservations ?? []).filter((r) => r.status === "confirmed" && !isSlotPast(r.date, r.startTime));
-  const past = (reservations ?? []).filter((r) => r.status !== "confirmed" || isSlotPast(r.date, r.startTime));
+  const upcoming = (reservations ?? []).filter(
+    (r) => r.status === "CONFIRMED" && !isSlotPast(r.date, r.startTime)
+  );
+  const past = (reservations ?? []).filter(
+    (r) => r.status !== "CONFIRMED" || isSlotPast(r.date, r.startTime)
+  );
 
   return (
     <div className="flex flex-col gap-6">
@@ -193,11 +205,6 @@ export function BookingsView() {
                       {formatBRL(r.totalPrice)}
                     </p>
                   </div>
-                  {r.status === "confirmed" && (
-                    <span className="pill glass-chip px-2.5 py-1 text-[11px] font-semibold text-muted-foreground flex items-center gap-1">
-                      <Clock3 className="size-3" /> concluída
-                    </span>
-                  )}
                 </article>
               ))}
             </section>
@@ -210,15 +217,11 @@ export function BookingsView() {
             <div className="flex-1">
               <p className="font-bold text-foreground">Total investido no jogo</p>
               <p className="text-xs text-muted-foreground">
-                {(reservations ?? []).filter((r) => r.status === "confirmed").length} sessões reservadas
+                {(reservations ?? []).length} sessões reservadas
               </p>
             </div>
             <p className="onui-title text-xl text-primary">
-              {formatBRL(
-                (reservations ?? [])
-                  .filter((r) => r.status === "confirmed")
-                  .reduce((sum, r) => sum + r.totalPrice, 0)
-              )}
+              {formatBRL((reservations ?? []).reduce((sum, r) => sum + r.totalPrice, 0))}
             </p>
           </section>
         </>

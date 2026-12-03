@@ -1,54 +1,45 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { ensureSeed, resetDemoData } from "@/lib/seed";
-import { isAdminRequest } from "@/lib/admin-auth";
+import { getSessionUser, isGlobalAdmin } from "@/lib/auth";
+import type { Settings } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
-  await ensureSeed();
-  const s = await db.settings.findUnique({ where: { id: "main" } });
-  if (!s) {
-    return NextResponse.json({
-      settings: { clubName: "Quadra Club", openTime: "06:00", closeTime: "23:00", slotMinutes: 60 },
-    });
-  }
-  return NextResponse.json({
-    settings: { clubName: s.clubName, openTime: s.openTime, closeTime: s.closeTime, slotMinutes: s.slotMinutes },
-  });
-}
+// O banco real guarda configurações operacionais em system_settings (key/value).
+// O protótipo usa uma casca compatível; horários de funcionamento agora vêm de courts.timeSlots.
 
-export async function POST(req: NextRequest) {
-  if (!(await isAdminRequest(req))) {
-    return NextResponse.json({ error: "Não autorizado" }, { status: 401 });
-  }
-  const body = await req.json().catch(() => ({}));
-  if (body?.action === "reset-demo") {
-    await resetDemoData();
-    return NextResponse.json({ ok: true });
-  }
-  return NextResponse.json({ error: "Ação desconhecida" }, { status: 400 });
+export async function GET() {
+  const rows = await db.systemSetting.findMany({ where: { key: "blocking_override" } });
+  const settings: Settings = {
+    clubName: "RGTA Caraguatatuba",
+    openTime: "07:00",
+    closeTime: "22:30",
+    slotMinutes: 90,
+    blockingOverride: rows[0]?.value === "true",
+  };
+  return NextResponse.json({ settings });
 }
 
 export async function PUT(req: NextRequest) {
-  if (!(await isAdminRequest(req))) {
+  const user = await getSessionUser(req);
+  if (!isGlobalAdmin(user)) {
     return NextResponse.json({ error: "Não autorizado" }, { status: 401 });
   }
-  const body = await req.json();
-  const data: Record<string, unknown> = {};
-  if (body.clubName !== undefined) data.clubName = String(body.clubName);
-  if (body.openTime !== undefined) data.openTime = String(body.openTime);
-  if (body.closeTime !== undefined) data.closeTime = String(body.closeTime);
-  if (body.slotMinutes !== undefined) data.slotMinutes = Number(body.slotMinutes);
-  if (body.adminPin !== undefined) {
-    const pin = String(body.adminPin);
-    if (!/^\d{4,8}$/.test(pin)) {
-      return NextResponse.json({ error: "PIN deve ter 4 a 8 dígitos" }, { status: 400 });
-    }
-    data.adminPin = pin;
+  const body = await req.json().catch(() => ({}));
+  if (body.blockingOverride !== undefined) {
+    await db.systemSetting.upsert({
+      where: { key: "blocking_override" },
+      update: { value: String(Boolean(body.blockingOverride)), updatedBy: user!.id },
+      create: { key: "blocking_override", value: String(Boolean(body.blockingOverride)), updatedBy: user!.id },
+    });
   }
-  const s = await db.settings.update({ where: { id: "main" }, data });
-  return NextResponse.json({
-    settings: { clubName: s.clubName, openTime: s.openTime, closeTime: s.closeTime, slotMinutes: s.slotMinutes },
-  });
+  const rows = await db.systemSetting.findMany({ where: { key: "blocking_override" } });
+  const settings: Settings = {
+    clubName: "RGTA Caraguatatuba",
+    openTime: "07:00",
+    closeTime: "22:30",
+    slotMinutes: 90,
+    blockingOverride: rows[0]?.value === "true",
+  };
+  return NextResponse.json({ settings });
 }

@@ -1,53 +1,192 @@
+// Schema espelhando o banco real do Supabase (rgta-caraguatatuba-dev).
+// IMPORTANTE: este schema é um espelho — NÃO rode `prisma db push` contra o banco
+// (há índices únicos parciais no Postgres que o Prisma não modela). Para verificar
+// drift, use `prisma migrate diff --from-schema-datamodel prisma/schema.prisma --to-url $DATABASE_URL --script`.
+
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "sqlite"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id                      String   @id @default(cuid())
+  name                    String
+  username                String   @unique
+  email                   String?
+  password                String
+  phone                   String?
+  role                    String   @default("PLAYER") // PLAYER | COURT_ADMIN | ADMIN
+  level                   String   @default("C")
+  isActive                Boolean  @default(true)
+  managedCourtId          String?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+  notifyBeforeReservation Boolean  @default(true)
+  status                  String   @default("APPROVED") // APPROVED | REJECTED
+  gender                  String   @default("M")
+  representation          String?
+
+  managedCourt               Court?            @relation("ManagedCourt", fields: [managedCourtId], references: [id])
+  courtAdmins                CourtAdmin[]
+  bookings                   Booking[]         @relation("BookingUser")
+  bookingsAsOpponent         Booking[]         @relation("BookingOpponent")
+  cancellationLogs           CancellationLog[] @relation("LogUser")
+  cancellationLogsAsOpponent CancellationLog[] @relation("LogOpponent")
+
+  @@index([isActive])
+  @@index([level])
+  @@index([role])
+  @@index([status])
+  @@map("users")
 }
 
 model Court {
-  id           String        @id @default(cuid())
-  name         String
-  surface      String // clay | hard | grass | indoor
-  pricePerHour Float
-  description  String?
-  features     String        @default("[]") // JSON array of strings
-  active       Boolean       @default(true)
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
-  reservations Reservation[]
+  id                  String   @id @default(cuid())
+  name                String
+  type                String // INDOOR | OUTDOOR
+  surface             String // CLAY | HARD | GRASS | INDOOR (label próprio do sistema)
+  pricePerHour        Float    @default(60)
+  isActive            Boolean  @default(true)
+  image               String?
+  timeSlots           String?  // JSON: { sunday: ["08:30", ...], ... } — horários de início permitidos por dia da semana
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  address             String?
+  googleMapsUrl       String?
+  instagramUrl        String?
+  bookingMode         String   @default("MATCH") // MATCH | INDIVIDUAL
+  slotDurationMinutes Int?     // se null, slot padrão = 90 min
 
-  @@index([active])
+  bookings         Booking[]
+  availability     CourtAvailability[]
+  courtAdmins      CourtAdmin[]
+  managedBy        User[]              @relation("ManagedCourt")
+  cancellationLogs CancellationLog[]
+
+  @@map("courts")
 }
 
-model Reservation {
-  id            String   @id @default(cuid())
-  courtId       String
-  court         Court    @relation(fields: [courtId], references: [id], onDelete: Cascade)
-  customerName  String
-  customerEmail String
-  customerPhone String?
-  date          String // YYYY-MM-DD
-  startTime     String // HH:MM
-  endTime       String // HH:MM
-  status        String   @default("confirmed") // confirmed | cancelled
-  totalPrice    Float
-  notes         String?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+model CourtAvailability {
+  id               String   @id @default(cuid())
+  courtId          String
+  date             String // YYYY-MM-DD
+  startTime        String? // HH:MM — null = dia inteiro bloqueado
+  endTime          String?
+  isBlocked        Boolean  @default(true)
+  reason           String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  externalSystemId String?
+  externalSystem   String   @default("manual")
 
-  @@index([courtId, date, status])
-  @@index([customerEmail])
-  @@index([date])
+  court Court @relation(fields: [courtId], references: [id])
+
+  @@index([courtId, date, isBlocked])
+  @@index([courtId, date])
+  @@index([courtId, date, startTime])
+  @@index([date, isBlocked])
+  @@index([isBlocked])
+  @@map("court_availability")
 }
 
-model Settings {
-  id          String @id @default("main")
-  clubName    String @default("Quadra Club")
-  openTime    String @default("06:00")
-  closeTime   String @default("23:00")
-  slotMinutes Int    @default(60)
-  adminPin    String @default("1234")
+model Booking {
+  id              String    @id @default(cuid())
+  userId          String
+  courtId         String
+  date            String // YYYY-MM-DD
+  startTime       String // HH:MM
+  endTime         String // HH:MM
+  status          String    @default("CONFIRMED") // CONFIRMED | COMPLETED (job externo completa expiradas)
+  totalPrice      Float
+  notes           String?
+  opponentId      String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  inviteToken     String? // unique parcial no banco (WHERE NOT NULL)
+  inviteExpiresAt DateTime?
+
+  user     User  @relation("BookingUser", fields: [userId], references: [id])
+  court    Court @relation(fields: [courtId], references: [id])
+  opponent User? @relation("BookingOpponent", fields: [opponentId], references: [id])
+
+  @@index([courtId, date, startTime, endTime])
+  @@index([courtId, date, startTime, status])
+  @@index([createdAt(sort: Desc)])
+  @@index([date, startTime])
+  @@index([opponentId])
+  @@index([status])
+  @@index([userId, date, courtId])
+  @@index([userId, date, status])
+  @@index([userId, opponentId, date])
+  @@index([userId, status, date])
+  @@map("bookings")
+}
+
+model SystemSetting {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     String
+  updatedBy String?
+  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
+
+  @@map("system_settings")
+}
+
+model CancellationLog {
+  id         String   @id @default(cuid())
+  userId     String
+  courtId    String
+  date       String
+  startTime  String
+  opponentId String?
+  cancelledAt DateTime @default(now())
+  // "counted" existe apenas no projeto dev; ao aplicar em produção, migrar antes
+  counted    Boolean  @default(true)
+
+  user     User   @relation("LogUser", fields: [userId], references: [id])
+  court    Court  @relation(fields: [courtId], references: [id])
+  opponent User?  @relation("LogOpponent", fields: [opponentId], references: [id])
+
+  @@index([cancelledAt])
+  @@index([courtId, date])
+  @@index([opponentId])
+  @@index([userId, cancelledAt])
+  @@index([userId])
+  @@map("cancellation_logs")
+}
+
+model CourtAdmin {
+  id        String   @id @default(cuid())
+  userId    String
+  courtId   String
+  createdAt DateTime @default(now())
+
+  user  User  @relation(fields: [userId], references: [id])
+  court Court @relation(fields: [courtId], references: [id])
+
+  @@unique([userId, courtId])
+  @@map("court_admins")
+}
+
+model PrivacyRequest {
+  id         String    @id @default(dbgenerated("(gen_random_uuid())::text"))
+  name       String
+  email      String
+  type       String // ACCESS | CORRECTION | DELETION | PORTABILITY | REVOKE_CONSENT
+  details    String    @default("")
+  status     String    @default("PENDING") // PENDING | IN_PROGRESS | COMPLETED | REJECTED
+  adminNotes String?
+  resolvedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @default(now()) @updatedAt
+
+  @@index([email])
+  @@index([status, createdAt(sort: Desc)])
+  @@map("privacy_requests")
 }

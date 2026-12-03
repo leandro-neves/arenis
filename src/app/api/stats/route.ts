@@ -1,23 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { ensureSeed } from "@/lib/seed";
-import { isAdminRequest } from "@/lib/admin-auth";
-import { generateSlots, timeToMinutes } from "@/lib/slots";
+import { getSessionUser, isGlobalAdmin } from "@/lib/auth";
+import { allowedSlotsForDate, formatDateKey, timeToMinutes } from "@/lib/slots";
+import { serializeCourt } from "@/lib/serialize";
 
 export const dynamic = "force-dynamic";
 
 function dateKey(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
+  return formatDateKey(d);
 }
 
 export async function GET(req: NextRequest) {
-  if (!(await isAdminRequest(req))) {
+  const user = await getSessionUser(req);
+  if (!isGlobalAdmin(user)) {
     return NextResponse.json({ error: "Não autorizado" }, { status: 401 });
   }
-  await ensureSeed();
 
   const today = dateKey(new Date());
   const days: { date: string; count: number; revenue: number }[] = [];
@@ -29,58 +26,57 @@ export async function GET(req: NextRequest) {
   const dayMap = new Map(days.map((d) => [d.date, d]));
 
   const sinceDate = days[0].date;
-  const all = await db.reservation.findMany({
-    where: { date: { gte: sinceDate }, status: "confirmed" },
+  // Reservas ativas ou já realizadas contam para receita/histórico
+  const all = await db.booking.findMany({
+    where: { date: { gte: sinceDate }, status: { in: ["CONFIRMED", "COMPLETED"] } },
     include: { court: true },
   });
 
   const courts = await db.court.findMany();
-  const activeCourts = courts.filter((c) => c.active);
+  const activeCourts = courts.filter((c) => c.isActive);
 
   const courtStats = new Map<string, { courtName: string; count: number; revenue: number }>();
   for (const c of courts) courtStats.set(c.id, { courtName: c.name, count: 0, revenue: 0 });
 
   let todayCount = 0;
   let todayRevenue = 0;
+  let todayBookedHours = 0;
   let monthCount = 0;
   let monthRevenue = 0;
-  let todayBookedSlots = 0;
-
   const monthPrefix = today.slice(0, 7);
 
-  for (const r of all) {
-    const dayEntry = dayMap.get(r.date);
+  for (const b of all) {
+    const dayEntry = dayMap.get(b.date);
     if (dayEntry) {
       dayEntry.count += 1;
-      dayEntry.revenue += r.totalPrice;
+      dayEntry.revenue += b.totalPrice;
     }
-    if (r.date === today) {
+    if (b.date === today) {
       todayCount += 1;
-      todayRevenue += r.totalPrice;
-      const hours = (timeToMinutes(r.endTime) - timeToMinutes(r.startTime)) / 60;
-      todayBookedSlots += hours;
+      todayRevenue += b.totalPrice;
+      todayBookedHours += (timeToMinutes(b.endTime) - timeToMinutes(b.startTime)) / 60;
     }
-    if (r.date.startsWith(monthPrefix)) {
+    if (b.date.startsWith(monthPrefix)) {
       monthCount += 1;
-      monthRevenue += r.totalPrice;
+      monthRevenue += b.totalPrice;
     }
-    const cs = courtStats.get(r.courtId);
+    const cs = courtStats.get(b.courtId);
     if (cs) {
       cs.count += 1;
-      cs.revenue += r.totalPrice;
+      cs.revenue += b.totalPrice;
     }
   }
 
-  const settings = await db.settings.findUnique({ where: { id: "main" } });
-  const slotMinutes = settings?.slotMinutes ?? 60;
-  const slotsPerCourt = generateSlots(settings?.openTime ?? "06:00", settings?.closeTime ?? "23:00", slotMinutes).length;
-  const totalCapacityToday = slotsPerCourt * Math.max(activeCourts.length, 1);
-  const occupancyToday = Math.min(100, Math.round((todayBookedSlots / totalCapacityToday) * 100));
+  // Capacidade de hoje: slots permitidos por quadra (timeSlots) somados
+  const totalCapacityToday = Math.max(
+    activeCourts.reduce((sum, c) => sum + allowedSlotsForDate(serializeCourt(c), today).length, 0),
+    1
+  );
+  const occupancyToday = Math.min(100, Math.round((todayBookedHours / totalCapacityToday) * 100));
 
-  // Upcoming confirmed reservations (today onwards), next 8
-  const upcomingRows = await db.reservation.findMany({
-    where: { status: "confirmed", date: { gte: today } },
-    include: { court: true },
+  const upcomingRows = await db.booking.findMany({
+    where: { status: "CONFIRMED", date: { gte: today } },
+    include: { court: true, user: true },
     orderBy: [{ date: "asc" }, { startTime: "asc" }],
     take: 8,
   });
@@ -98,21 +94,23 @@ export async function GET(req: NextRequest) {
     totalCourts: courts.length,
     days,
     topCourts,
-    upcoming: upcomingRows.map((r) => ({
-      id: r.id,
-      courtId: r.courtId,
-      customerName: r.customerName,
-      customerEmail: r.customerEmail,
-      customerPhone: r.customerPhone,
-      date: r.date,
-      startTime: r.startTime,
-      endTime: r.endTime,
-      status: r.status,
-      totalPrice: r.totalPrice,
-      notes: r.notes,
-      createdAt: r.createdAt.toISOString(),
-      courtName: r.court.name,
-      surface: r.court.surface,
+    upcoming: upcomingRows.map((b) => ({
+      id: b.id,
+      courtId: b.courtId,
+      userId: b.userId,
+      opponentId: b.opponentId,
+      date: b.date,
+      startTime: b.startTime,
+      endTime: b.endTime,
+      status: b.status,
+      totalPrice: b.totalPrice,
+      notes: b.notes,
+      createdAt: b.createdAt.toISOString(),
+      customerName: b.user.name,
+      customerEmail: b.user.email,
+      customerPhone: b.user.phone,
+      courtName: b.court.name,
+      surface: b.court.surface,
     })),
   });
 }

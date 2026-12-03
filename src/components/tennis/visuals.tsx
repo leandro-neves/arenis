@@ -59,8 +59,9 @@ export function CourtVisual({
   className?: string;
   showNet?: boolean;
 }) {
-  const colors = SURFACE_COLORS[surface] ?? SURFACE_COLORS.hard;
-  const gradId = `court-${surface}`;
+  const key = (surface || "").toLowerCase();
+  const colors = SURFACE_COLORS[key] ?? SURFACE_COLORS.hard;
+  const gradId = `court-${key}`;
   return (
     <svg viewBox="0 0 400 200" className={className} aria-hidden="true" preserveAspectRatio="xMidYMid slice">
       <defs>
@@ -99,7 +100,8 @@ export function CourtVisual({
 
 /** Small surface badge */
 export function SurfaceBadge({ surface, className }: { surface: string; className?: string }) {
-  const colors = SURFACE_COLORS[surface] ?? SURFACE_COLORS.hard;
+  const key = (surface || "").toLowerCase();
+  const colors = SURFACE_COLORS[key] ?? SURFACE_COLORS.hard;
   const labels: Record<string, string> = {
     clay: "Saibro",
     hard: "Rápida",
@@ -115,7 +117,7 @@ export function SurfaceBadge({ surface, className }: { surface: string; classNam
       style={{ backgroundColor: `${colors.deep}cc` }}
     >
       <span className="size-1.5 rounded-full bg-white/85" aria-hidden="true" />
-      {labels[surface] ?? surface}
+      {labels[key] ?? surface}
     </span>
   );
 }

@@ -23,7 +23,7 @@ function greeting(): string {
 }
 
 export function HomeView() {
-  const profile = useAppStore((s) => s.profile);
+  const user = useAppStore((s) => s.user);
   const bookingDate = useAppStore((s) => s.bookingDate);
   const setBookingDate = useAppStore((s) => s.setBookingDate);
   const selectCourt = useAppStore((s) => s.selectCourt);
@@ -42,7 +42,7 @@ export function HomeView() {
       <section className="rise-in">
         <p className="text-sm font-medium text-muted-foreground">
           {greeting()}
-          {profile?.name ? `, ${profile.name.split(" ")[0]}` : ""} 👋
+          {user?.name ? `, ${user.name.split(" ")[0]}` : ""} 👋
         </p>
         <h1 className="onui-title text-[1.75rem] leading-tight text-foreground mt-0.5">
           Pronto para o próximo jogo?
@@ -101,7 +101,7 @@ export function HomeView() {
                   <div className="absolute top-3 left-3">
                     <SurfaceBadge surface={court.surface} />
                   </div>
-                  {court.surface === "grass" && (
+                  {court.surface.toLowerCase() === "grass" && (
                     <span className="absolute top-3 right-3 pill inline-flex items-center gap-1 bg-black/35 text-white/95 px-2.5 py-1 text-[11px] font-semibold backdrop-blur-md">
                       <Flame className="size-3" /> Procurada
                     </span>
@@ -114,7 +114,7 @@ export function HomeView() {
                 {/* Meta */}
                 <div className="p-4 sm:p-5 flex flex-col gap-3">
                   <p className="text-[13px] text-muted-foreground leading-snug line-clamp-2 min-h-[2.4em]">
-                    {court.description || `Quadra de ${SURFACE_LABELS[court.surface]?.toLowerCase() ?? court.surface}.`}
+                    {court.address || `Quadra de ${SURFACE_LABELS[court.surface.toLowerCase()]?.toLowerCase() ?? court.surface.toLowerCase()}.`}
                   </p>
                   <div className="flex items-center justify-between gap-3">
                     <div>

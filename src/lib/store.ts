@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import type { Profile } from "@/lib/types";
+import type { SessionUser } from "@/lib/types";
 
 export type AppMode = "user" | "admin";
 export type UserView = "home" | "bookings" | "profile";
@@ -18,17 +18,15 @@ interface AppState {
   adminView: AdminView;
   setAdminView: (view: AdminView) => void;
 
-  adminPin: string | null; // session PIN (persisted for demo convenience)
-  setAdminPin: (pin: string | null) => void;
+  /** Usuário autenticado (sessão real na tabela users) */
+  user: SessionUser | null;
+  setUser: (user: SessionUser | null) => void;
 
   selectedCourtId: string | null;
   selectCourt: (id: string | null) => void;
 
   bookingDate: string;
   setBookingDate: (date: string) => void;
-
-  profile: Profile | null;
-  setProfile: (profile: Profile | null) => void;
 }
 
 export const useAppStore = create<AppState>()(
@@ -43,23 +41,19 @@ export const useAppStore = create<AppState>()(
       adminView: "dashboard",
       setAdminView: (adminView) => set({ adminView }),
 
-      adminPin: null,
-      setAdminPin: (adminPin) => set({ adminPin }),
+      user: null,
+      setUser: (user) => set({ user }),
 
       selectedCourtId: null,
       selectCourt: (selectedCourtId) => set({ selectedCourtId }),
 
       bookingDate: "",
       setBookingDate: (bookingDate) => set({ bookingDate }),
-
-      profile: null,
-      setProfile: (profile) => set({ profile }),
     }),
     {
-      name: "quadra-app",
+      name: "rgta-app",
       partialize: (state) => ({
-        profile: state.profile,
-        adminPin: state.adminPin,
+        user: state.user,
         userView: state.userView,
       }),
     }

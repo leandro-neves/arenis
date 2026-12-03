@@ -25,14 +25,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { fetchAdminCourts, fetchReservations, qk, deleteReservation, updateReservationStatus } from "@/lib/api";
-import { formatBRL, formatDateKey, formatLongDate } from "@/lib/slots";
+import { addDaysKey, formatBRL, formatDateKey, formatLongDate } from "@/lib/slots";
 import { useAppStore } from "@/lib/store";
 import { SurfaceBadge } from "@/components/tennis/visuals";
 import { cn } from "@/lib/utils";
 
-type StatusFilter = "all" | "confirmed" | "cancelled";
+type StatusFilter = "all" | "CONFIRMED" | "COMPLETED";
 
-export function AdminReservations({ pin }: { pin: string }) {
+export function AdminReservations() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
@@ -42,33 +42,20 @@ export function AdminReservations({ pin }: { pin: string }) {
 
   const { data: courts } = useQuery({
     queryKey: qk.adminCourts,
-    queryFn: () => fetchAdminCourts(pin),
+    queryFn: () => fetchAdminCourts(),
   });
 
   const { data: reservations, isLoading } = useQuery({
-    // fetch a broad window: last 14 days + next 14 days via per-court date-independent fetch
-    queryKey: ["admin-reservations", pin],
-    queryFn: async () => {
-      // The API filters by single date/email; for admin we fetch a window of dates
-      const dates: string[] = [];
-      for (let i = -14; i <= 14; i++) {
-        const d = new Date();
-        d.setDate(d.getDate() + i);
-        dates.push(formatDateKey(d));
-      }
-      const results = await Promise.all(
-        dates.map((date) => fetchReservations({ date, status: "all" }))
-      );
-      const flat = results.flat();
-      const unique = new Map(flat.map((r) => [r.id, r]));
-      return [...unique.values()].sort((a, b) =>
-        a.date === b.date ? a.startTime.localeCompare(b.startTime) : a.date.localeCompare(b.date)
-      );
+    // janela de ±14 dias em uma única chamada (filtro from/to da API)
+    queryKey: ["admin-reservations"],
+    queryFn: () => {
+      const today = formatDateKey(new Date());
+      return fetchReservations({ from: addDaysKey(today, -14), to: addDaysKey(today, 14), status: "all" });
     },
   });
 
   const cancelMutation = useMutation({
-    mutationFn: (id: string) => updateReservationStatus(id, "cancelled", pin),
+    mutationFn: (id: string) => updateReservationStatus(id, "CANCELLED"),
     onSuccess: () => {
       toast.success("Reserva cancelada");
       queryClient.invalidateQueries({ queryKey: ["admin-reservations"] });
@@ -78,7 +65,7 @@ export function AdminReservations({ pin }: { pin: string }) {
   });
 
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => deleteReservation(id, pin),
+    mutationFn: (id: string) => deleteReservation(id),
     onSuccess: () => {
       toast.success("Reserva excluída");
       queryClient.invalidateQueries({ queryKey: ["admin-reservations"] });
@@ -91,8 +78,8 @@ export function AdminReservations({ pin }: { pin: string }) {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return (reservations ?? []).filter((r) => {
-      if (statusFilter === "confirmed" && r.status !== "confirmed") return false;
-      if (statusFilter === "cancelled" && r.status !== "cancelled") return false;
+      if (statusFilter === "CONFIRMED" && r.status !== "CONFIRMED") return false;
+      if (statusFilter === "COMPLETED" && r.status !== "COMPLETED") return false;
       if (courtFilter !== "all" && r.courtId !== courtFilter) return false;
       if (dateFilter && r.date !== dateFilter) return false;
       if (q) {
@@ -129,8 +116,8 @@ export function AdminReservations({ pin }: { pin: string }) {
           </SelectTrigger>
           <SelectContent className="rounded-[18px]">
             <SelectItem value="all">Todos os status</SelectItem>
-            <SelectItem value="confirmed">Confirmadas</SelectItem>
-            <SelectItem value="cancelled">Canceladas</SelectItem>
+            <SelectItem value="CONFIRMED">Confirmadas</SelectItem>
+            <SelectItem value="COMPLETED">Concluídas</SelectItem>
           </SelectContent>
         </Select>
         <Select value={courtFilter} onValueChange={setCourtFilter}>
@@ -188,7 +175,7 @@ export function AdminReservations({ pin }: { pin: string }) {
               transition={{ delay: Math.min(i * 0.03, 0.3) }}
               className={cn(
                 "glass rounded-[22px] p-4 flex flex-col lg:flex-row lg:items-center gap-3 lg:gap-4",
-                r.status === "cancelled" && "opacity-60"
+                r.status === "CANCELLED" && "opacity-60"
               )}
             >
               {/* When */}
@@ -207,12 +194,12 @@ export function AdminReservations({ pin }: { pin: string }) {
                   <span
                     className={cn(
                       "pill px-2 py-0.5 text-[10px] font-bold",
-                      r.status === "cancelled"
+                      r.status === "CANCELLED"
                         ? "bg-destructive/12 text-destructive"
                         : "bg-primary/12 text-primary"
                     )}
                   >
-                    {r.status === "cancelled" ? "cancelada" : "confirmada"}
+                    {r.status === "CANCELLED" ? "cancelada" : r.status === "COMPLETED" ? "concluída" : "confirmada"}
                   </span>
                 </div>
                 <p className="text-xs text-muted-foreground mt-0.5 truncate">
@@ -226,7 +213,7 @@ export function AdminReservations({ pin }: { pin: string }) {
                 <p className="font-extrabold text-foreground tabular-nums lg:w-20 text-right">
                   {formatBRL(r.totalPrice)}
                 </p>
-                {r.status === "confirmed" && (
+                {r.status === "CONFIRMED" && (
                   <Button
                     variant="ghost"
                     size="icon"
