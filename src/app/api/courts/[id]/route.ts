@@ -25,10 +25,6 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   if (body.pricePerHour !== undefined) data.pricePerHour = Number(body.pricePerHour);
   if (body.image !== undefined) data.image = body.image || null;
   if (body.timeSlots !== undefined) data.timeSlots = body.timeSlots ? JSON.stringify(body.timeSlots) : null;
-  if (body.bookingMode !== undefined) data.bookingMode = String(body.bookingMode).toUpperCase();
-  if (body.slotDurationMinutes !== undefined) {
-    data.slotDurationMinutes = body.slotDurationMinutes != null ? Number(body.slotDurationMinutes) : null;
-  }
   if (body.address !== undefined) data.address = body.address || null;
   if (body.googleMapsUrl !== undefined) data.googleMapsUrl = body.googleMapsUrl || null;
   if (body.instagramUrl !== undefined) data.instagramUrl = body.instagramUrl || null;

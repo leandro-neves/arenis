@@ -24,7 +24,7 @@ import { AuthForm } from "@/components/tennis/auth-form";
 import { DateStrip } from "@/components/tennis/shared";
 import { CourtVisual, SurfaceBadge, TennisBall } from "@/components/tennis/visuals";
 import { createReservation, fetchCourts, fetchReservationsWithBlocks, qk } from "@/lib/api";
-import { formatBRL, formatDateKey, isSlotPast, minutesToTime, timeToMinutes, courtSlotMinutes, allowedSlotsForDate } from "@/lib/slots";
+import { formatBRL, formatDateKey, isSlotPast, minutesToTime, timeToMinutes, DEFAULT_SLOT_MINUTES, allowedSlotsForDate } from "@/lib/slots";
 import { useAppStore } from "@/lib/store";
 import type { Booking } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -56,9 +56,9 @@ export function BookingView({ courtId }: { courtId: string }) {
   });
   const reservations = agenda?.reservations ?? [];
 
-  const slotMinutes = court ? courtSlotMinutes(court) : 90;
+  const slotMinutes = DEFAULT_SLOT_MINUTES;
   const slots = useMemo(
-    () => (court ? allowedSlotsForDate(court, effectiveDate) : []),
+    () => (court ? allowedSlotsForDate(court.timeSlots, effectiveDate) : []),
     [court, effectiveDate]
   );
 
@@ -182,7 +182,7 @@ export function BookingView({ courtId }: { courtId: string }) {
       </section>
 
       {/* Info da quadra */}
-      {(court.address || court.bookingMode === "INDIVIDUAL") && (
+      {(court.address || court.timeSlots) && (
         <section className="flex flex-wrap gap-2">
           {court.address && (
             <span className="glass-chip pill inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-foreground/80">
@@ -192,8 +192,7 @@ export function BookingView({ courtId }: { courtId: string }) {
           )}
           <span className="glass-chip pill inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-foreground/80">
             <BadgeCheck className="size-3.5 text-primary" />
-            {court.bookingMode === "INDIVIDUAL" ? "Reserva individual" : "Modo partida"}
-            {` · blocos de ${slotMinutes} min`}
+            {`Blocos de ${slotMinutes} min`}
           </span>
         </section>
       )}

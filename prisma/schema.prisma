@@ -59,8 +59,6 @@ model Court {
   address             String?
   googleMapsUrl       String?
   instagramUrl        String?
-  bookingMode         String   @default("MATCH") // MATCH | INDIVIDUAL
-  slotDurationMinutes Int?     // se null, slot padrão = 90 min
 
   bookings         Booking[]
   availability     CourtAvailability[]
@@ -82,7 +80,7 @@ model CourtAvailability {
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
   externalSystemId String?
-  externalSystem   String   @default("manual")
+  externalSystem   String?  @default("manual")
 
   court Court @relation(fields: [courtId], references: [id])
 
@@ -146,8 +144,6 @@ model CancellationLog {
   startTime  String
   opponentId String?
   cancelledAt DateTime @default(now())
-  // "counted" existe apenas no projeto dev; ao aplicar em produção, migrar antes
-  counted    Boolean  @default(true)
 
   user     User   @relation("LogUser", fields: [userId], references: [id])
   court    Court  @relation(fields: [courtId], references: [id])

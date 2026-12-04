@@ -109,26 +109,23 @@ export function weekdayKeyOf(dateKey: string): string {
   return WEEKDAY_KEYS[parseDateKey(dateKey).getDay()];
 }
 
-/** Duração do slot da quadra: slotDurationMinutes ou 90 min (padrão observado no banco) */
-export function courtSlotMinutes(court: { slotDurationMinutes: number | null }): number {
-  return court.slotDurationMinutes ?? 90;
-}
+/** Duração de cada bloco de reserva (padrão do sistema: 90 min) */
+export const DEFAULT_SLOT_MINUTES = 90;
 
 /**
  * Horários de início permitidos para a quadra na data.
  * timeSlots define a agenda por dia da semana; quando null, usa grade padrão 07:00–21:00.
  */
 export function allowedSlotsForDate(
-  court: { timeSlots: Record<string, string[]> | null; slotDurationMinutes: number | null },
+  timeSlots: Record<string, string[]> | null,
   dateKey: string
 ): string[] {
-  const minutes = courtSlotMinutes(court);
-  if (court.timeSlots) {
-    const list = court.timeSlots[weekdayKeyOf(dateKey)];
+  if (timeSlots) {
+    const list = timeSlots[weekdayKeyOf(dateKey)];
     if (Array.isArray(list)) {
       return [...list].sort((a, b) => timeToMinutes(a) - timeToMinutes(b));
     }
     return [];
   }
-  return generateSlots("07:00", "21:00", minutes);
+  return generateSlots("07:00", "21:00", DEFAULT_SLOT_MINUTES);
 }

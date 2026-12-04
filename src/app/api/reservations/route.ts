@@ -4,7 +4,7 @@ import { getSessionUser } from "@/lib/auth";
 import { serializeBooking, parseTimeSlots } from "@/lib/serialize";
 import {
   allowedSlotsForDate,
-  courtSlotMinutes,
+  DEFAULT_SLOT_MINUTES,
   minutesToTime,
   rangesOverlap,
   slotsAreConsecutive,
@@ -97,7 +97,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Quadra indisponível" }, { status: 400 });
   }
 
-  const slotMinutes = courtSlotMinutes(court);
+  const slotMinutes = DEFAULT_SLOT_MINUTES;
   const uniqueSlots = [...new Set<string>(slots as string[])].sort(
     (a, b) => timeToMinutes(a) - timeToMinutes(b)
   );
@@ -106,10 +106,7 @@ export async function POST(req: NextRequest) {
   }
 
   // Agenda da quadra: horários de início permitidos para o dia da semana
-  const allowed = allowedSlotsForDate(
-    { timeSlots: parseTimeSlots(court.timeSlots), slotDurationMinutes: court.slotDurationMinutes },
-    date
-  );
+  const allowed = allowedSlotsForDate(parseTimeSlots(court.timeSlots), date);
   if (allowed.length > 0 && uniqueSlots.some((s) => !allowed.includes(s))) {
     return NextResponse.json({ error: "Horário fora da agenda da quadra" }, { status: 400 });
   }

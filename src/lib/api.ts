@@ -163,8 +163,6 @@ export async function createCourt(
     pricePerHour: number;
     type?: string;
     timeSlots?: Record<string, string[]> | null;
-    bookingMode?: string;
-    slotDurationMinutes?: number | null;
     address?: string;
   }
 ): Promise<Court> {
@@ -186,8 +184,6 @@ export async function updateCourt(
     pricePerHour: number;
     type: string;
     timeSlots: Record<string, string[]> | null;
-    bookingMode: string;
-    slotDurationMinutes: number | null;
     address: string;
     googleMapsUrl: string;
     instagramUrl: string;

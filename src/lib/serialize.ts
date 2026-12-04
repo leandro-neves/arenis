@@ -26,8 +26,6 @@ export function serializeCourt(c: DbCourt): Court {
     address: c.address,
     googleMapsUrl: c.googleMapsUrl,
     instagramUrl: c.instagramUrl,
-    bookingMode: c.bookingMode,
-    slotDurationMinutes: c.slotDurationMinutes,
     createdAt: c.createdAt.toISOString(),
     updatedAt: c.updatedAt.toISOString(),
   };

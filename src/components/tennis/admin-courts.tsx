@@ -51,10 +51,6 @@ const TYPE_OPTIONS = [
   { value: "OUTDOOR", label: "Descoberta" },
   { value: "INDOOR", label: "Coberta (ginásio)" },
 ];
-const MODE_OPTIONS = [
-  { value: "MATCH", label: "Partida" },
-  { value: "INDIVIDUAL", label: "Individual" },
-];
 const SURFACE_LABELS: Record<string, string> = {
   CLAY: "Saibro",
   HARD: "Rápida",
@@ -67,8 +63,6 @@ interface CourtForm {
   type: string;
   surface: string;
   pricePerHour: string;
-  bookingMode: string;
-  slotDurationMinutes: string; // "" = padrão do sistema (90 min)
   address: string;
   isActive: boolean;
 }
@@ -78,8 +72,6 @@ const EMPTY_FORM: CourtForm = {
   type: "OUTDOOR",
   surface: "CLAY",
   pricePerHour: "60",
-  bookingMode: "MATCH",
-  slotDurationMinutes: "",
   address: "",
   isActive: true,
 };
@@ -111,8 +103,6 @@ export function AdminCourts() {
       type: court.type,
       surface: court.surface,
       pricePerHour: String(court.pricePerHour),
-      bookingMode: court.bookingMode,
-      slotDurationMinutes: court.slotDurationMinutes != null ? String(court.slotDurationMinutes) : "",
       address: court.address ?? "",
       isActive: court.isActive,
     });
@@ -126,8 +116,6 @@ export function AdminCourts() {
         type: form.type,
         surface: form.surface.toUpperCase(),
         pricePerHour: Number(form.pricePerHour),
-        bookingMode: form.bookingMode,
-        slotDurationMinutes: form.slotDurationMinutes ? Number(form.slotDurationMinutes) : null,
         address: form.address.trim() || undefined,
         isActive: form.isActive,
         // timeSlots não é editado aqui — agenda por dia da semana é gerida no painel do sistema original
@@ -228,14 +216,11 @@ export function AdminCourts() {
               </div>
               <div className="p-4 sm:p-5 flex flex-col gap-3 flex-1">
                 <p className="text-[13px] text-muted-foreground leading-snug line-clamp-2">
-                  {court.address || `${SURFACE_LABELS[court.surface] ?? court.surface} · ${court.bookingMode === "INDIVIDUAL" ? "reserva individual" : "modo partida"}`}
+                  {court.address || `${SURFACE_LABELS[court.surface] ?? court.surface}`}
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   <span className="glass-chip pill px-2.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
-                    blocos de {court.slotDurationMinutes ?? 90} min
-                  </span>
-                  <span className="glass-chip pill px-2.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
-                    {court.bookingMode === "INDIVIDUAL" ? "individual" : "partida"}
+                    blocos de 90 min
                   </span>
                   {court.timeSlots && (
                     <span className="glass-chip pill px-2.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
@@ -343,39 +328,6 @@ export function AdminCourts() {
                     {TYPE_OPTIONS.map((o) => (
                       <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
                     ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="grid gap-1.5">
-                <Label className="text-[13px] font-semibold">Modo de reserva</Label>
-                <Select value={form.bookingMode} onValueChange={(v) => setForm({ ...form, bookingMode: v })}>
-                  <SelectTrigger className="h-12 rounded-[16px] bg-white/50 dark:bg-white/5 font-semibold">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="rounded-[18px]">
-                    {MODE_OPTIONS.map((o) => (
-                      <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3.5">
-              <div className="grid gap-1.5">
-                <Label className="text-[13px] font-semibold">Duração do bloco</Label>
-                <Select
-                  value={form.slotDurationMinutes || "default"}
-                  onValueChange={(v) => setForm({ ...form, slotDurationMinutes: v === "default" ? "" : v })}
-                >
-                  <SelectTrigger className="h-12 rounded-[16px] bg-white/50 dark:bg-white/5 font-semibold">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent className="rounded-[18px]">
-                    <SelectItem value="default">Padrão (90 min)</SelectItem>
-                    <SelectItem value="60">60 minutos</SelectItem>
-                    <SelectItem value="90">90 minutos</SelectItem>
-                    <SelectItem value="120">2 horas</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

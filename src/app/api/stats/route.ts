@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getSessionUser, isGlobalAdmin } from "@/lib/auth";
 import { allowedSlotsForDate, formatDateKey, timeToMinutes } from "@/lib/slots";
-import { serializeCourt } from "@/lib/serialize";
+import { parseTimeSlots } from "@/lib/serialize";
 
 export const dynamic = "force-dynamic";
 
@@ -69,7 +69,7 @@ export async function GET(req: NextRequest) {
 
   // Capacidade de hoje: slots permitidos por quadra (timeSlots) somados
   const totalCapacityToday = Math.max(
-    activeCourts.reduce((sum, c) => sum + allowedSlotsForDate(serializeCourt(c), today).length, 0),
+    activeCourts.reduce((sum, c) => sum + allowedSlotsForDate(parseTimeSlots(c.timeSlots), today).length, 0),
     1
   );
   const occupancyToday = Math.min(100, Math.round((todayBookedHours / totalCapacityToday) * 100));

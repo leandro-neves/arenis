@@ -27,8 +27,6 @@ export interface Court {
   address: string | null;
   googleMapsUrl: string | null;
   instagramUrl: string | null;
-  bookingMode: string; // MATCH | INDIVIDUAL
-  slotDurationMinutes: number | null; // null = 90 min (padrão do sistema)
   createdAt: string;
   updatedAt: string;
 }

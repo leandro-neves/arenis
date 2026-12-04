@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Não autorizado" }, { status: 401 });
   }
   const body = await req.json();
-  const { name, surface, pricePerHour, type, timeSlots, bookingMode, slotDurationMinutes, address, googleMapsUrl, instagramUrl, image } = body;
+  const { name, surface, pricePerHour, type, timeSlots, address, googleMapsUrl, instagramUrl, image } = body;
   if (!name || !surface || pricePerHour == null) {
     return NextResponse.json({ error: "Dados incompletos" }, { status: 400 });
   }
@@ -37,8 +37,6 @@ export async function POST(req: NextRequest) {
       type: type ? String(type).toUpperCase() : "OUTDOOR",
       pricePerHour: Number(pricePerHour),
       timeSlots: timeSlots ? JSON.stringify(timeSlots) : null,
-      bookingMode: bookingMode ? String(bookingMode).toUpperCase() : "MATCH",
-      slotDurationMinutes: slotDurationMinutes != null ? Number(slotDurationMinutes) : null,
       address: address || null,
       googleMapsUrl: googleMapsUrl || null,
       instagramUrl: instagramUrl || null,

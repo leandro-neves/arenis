@@ -48,9 +48,8 @@ export function AdminSettings() {
             </h2>
             <p className="text-sm text-muted-foreground leading-relaxed">
               A agenda de cada quadra é definida por <strong className="text-foreground">dia da semana</strong>{" "}
-              no cadastro da quadra (<code className="text-[12px]">timeSlots</code>), e a duração de cada bloco
-              pela configuração <code className="text-[12px]">slotDurationMinutes</code> (padrão: 90 min).
-              Edite as agendas pelo painel do sistema do clube.
+              no cadastro da quadra (<code className="text-[12px]">timeSlots</code>), com blocos fixos de
+              90 minutos. Edite as agendas pelo painel do sistema do clube.
             </p>
           </section>
 
